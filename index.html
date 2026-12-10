@@ -322,6 +322,7 @@ function uid(){ return Date.now().toString(36)+Math.random().toString(36).slice(
 function levelFromXP(xp){ return Math.floor(Math.sqrt(xp/30))+1; }
 function xpForLevel(l){ return 30*(l-1)*(l-1); }
 function titleForLevel(l){ let t=TITLES[0].name; for(const x of TITLES){ if(l>=x.min) t=x.name; } return t; }
+function screenOk(s){ return !!s && s.hours<=4 && (!s.auto || s.date<todayStr() || new Date().getHours()>=21); }
 function statCost(v){ return Math.floor(6 + v*v*0.09); }
 
 function grantPoints(key, points, msg){
@@ -344,29 +345,29 @@ function evaluateAutoQuests(){
   const screenToday=data.screen.find(s=>s.date===today);
   if(sleepToday && sleepToday.hours>=7) grantPoints("q-sleep-"+today, 15, "Rest Well");
   if(workoutToday) grantPoints("q-workout-"+today, 20, "Train");
-  if(screenToday && screenToday.hours<=4) grantPoints("q-screen-"+today, 15, "Stay Sharp");
+  if(screenToday && screenOk(screenToday)) grantPoints("q-screen-"+today, 15, "Stay Sharp");
   const wk=weekKey();
   const last7=[...Array(7)].map((_,i)=>daysAgoStr(i));
   if(data.sleep.filter(s=>last7.includes(s.date)&&s.hours>=7).length>=5) grantPoints("w-sleep5-"+wk, 60, "Rested Week");
   if(data.workouts.filter(w=>last7.includes(w.date)).length>=3) grantPoints("w-train3-"+wk, 70, "Training Block");
-  if(data.screen.filter(s=>last7.includes(s.date)&&s.hours<=4).length>=5) grantPoints("w-focus5-"+wk, 60, "Disciplined Week");
+  if(data.screen.filter(s=>last7.includes(s.date)&&screenOk(s)).length>=5) grantPoints("w-focus5-"+wk, 60, "Disciplined Week");
   EPIC_TIERS.forEach(tier=>{
     const count = tier.key==="plans" ? data.plans.filter(p=>p.done).length
-                : tier.key==="focus" ? data.screen.filter(s=>s.hours<=4).length
+                : tier.key==="focus" ? data.screen.filter(s=>screenOk(s)).length
                 : data[tier.key].length;
     tier.thresholds.forEach((th,i)=>{ if(count>=th) grantPoints(`epic-${tier.key}-${th}`, tier.points[i], `${tier.label}: ${th}`); });
   });
 }
 function tierCount(tier){
   return tier.key==="plans" ? data.plans.filter(p=>p.done).length
-       : tier.key==="focus" ? data.screen.filter(s=>s.hours<=4).length
+       : tier.key==="focus" ? data.screen.filter(s=>screenOk(s)).length
        : data[tier.key].length;
 }
 function weeklyProgress(id){
   const last7=[...Array(7)].map((_,i)=>daysAgoStr(i));
   if(id==="w-sleep5") return [data.sleep.filter(s=>last7.includes(s.date)&&s.hours>=7).length,5];
   if(id==="w-train3") return [data.workouts.filter(w=>last7.includes(w.date)).length,3];
-  if(id==="w-focus5") return [data.screen.filter(s=>last7.includes(s.date)&&s.hours<=4).length,5];
+  if(id==="w-focus5") return [data.screen.filter(s=>last7.includes(s.date)&&screenOk(s)).length,5];
   return [0,1];
 }
 
@@ -401,6 +402,7 @@ function renderStatus(){
     <div class="card"><h2>Attributes <span class="accent">· scale 0–100</span></h2>${ATTRS.map(a=>attrRow(a)).join("")}</div>
     <div class="card"><h2>Titles Unlocked</h2><div class="badges">${TITLES.map(t=>`<div class="badge ${lvl>=t.min?'on':'locked'}">${t.name} <span class="meta">Lv${t.min}+</span></div>`).join("")}</div></div>
     ${coachCardHtml()}
+    ${phoneCardHtml()}
     <div class="card"><h2>Data Vault <span class="accent">· saved locally on this device</span></h2>
       <div class="meta" style="margin-bottom:10px;">Every action saves instantly to this browser only — it is not synced or backed up automatically, and clearing site data or switching browsers/devices will erase it. Export a backup regularly to be safe.</div>
       <button class="primary" id="btn-export" style="margin-top:0;">Export Backup</button>
@@ -443,7 +445,7 @@ function questMetToday(id){
   const today=todayStr();
   if(id==="q-sleep") return !!data.sleep.find(s=>s.date===today && s.hours>=7);
   if(id==="q-workout") return !!data.workouts.find(w=>w.date===today);
-  if(id==="q-screen") return !!data.screen.find(s=>s.date===today && s.hours<=4);
+  if(id==="q-screen") return !!data.screen.find(s=>s.date===today && screenOk(s));
   return false;
 }
 function renderQuests(){
@@ -814,9 +816,14 @@ function coachLines(){
 function coachShout(){
   const f=coachFacts(); const h=new Date().getHours();
   const miss=[]; if(!f.sleep) miss.push("log your sleep"); if(!f.workout) miss.push("train"); if(!f.screen) miss.push("log your screen time");
-  if(!miss.length) return `Everything is done today. ${f.doneToday} quests complete. Proud of you. Rest well.`;
+  if(!miss.length) return PICK([`Everything is done today. ${f.doneToday} quests complete. Proud of you. Rest well.`,
+    `Clean sweep. ${f.doneToday} quest${f.doneToday===1?"":"s"} done. You are building something real.`, `Nothing left to do today. Go enjoy it. You earned it.`]);
   const when=h<12?"Morning.":h<18?"Afternoon.":"Evening.";
-  return `${when} You still need to ${miss.join(", ")}. No excuses. Go now.`;
+  const list=miss.join(", "); const List=list.charAt(0).toUpperCase()+list.slice(1);
+  return PICK([`${when} You still need to ${list}. No excuses. Go now.`,
+    `${when} Quick reminder: ${list}. It takes less time than arguing with yourself.`,
+    `Hey. ${List}. Do it now and I will stop talking.`,
+    `${when} Still open: ${list}. Small steps. Start with the easiest one.`]);
 }
 function coachCardHtml(){
   const c=coachCfg();
@@ -834,6 +841,7 @@ function wireCoach(){
   sp.onclick=()=>coachSpeak(coachShout(), true);
   document.getElementById("btn-coach-remind").onclick=async()=>{ c.on=!c.on; saveData(); if(c.on){ await coachSchedule(true); } else { await coachCancel(); } render(); };
   document.getElementById("btn-coach-voice").onclick=()=>{ c.voice=!c.voice; saveData(); render(); };
+  wirePhone();
 }
 function capPlugin(n){ try{ return window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() ? window.Capacitor.Plugins[n] : null; }catch(e){ return null; } }
 async function coachSpeak(text, force){
@@ -844,12 +852,39 @@ async function coachSpeak(text, force){
     if("speechSynthesis" in window){ speechSynthesis.cancel(); const u=new SpeechSynthesisUtterance(text); u.lang="en-US"; speechSynthesis.speak(u); }
   }catch(e){ console.error("speak failed", e); }
 }
+const PICK=a=>a[Math.floor(Math.random()*a.length)];
 const COACH_SLOTS=[
-  {h:7,  m:0,  text:f=>f.sleep?`Good morning. You slept ${f.sleep.hours}h. Now get up and win the day.`:"Wake up. Log your sleep and pick today's quests."},
-  {h:12, m:30, text:f=>f.workout?"Midday check: training is done. Keep going.":"Midday. No workout yet. Do not wait for motivation, just start."},
-  {h:17, m:0,  text:f=>f.workout?"Evening is close. You trained today. Finish your goals.":"Last window to train today. Get moving now."},
-  {h:20, m:0,  text:f=>`Daily review: ${f.doneToday} quests done. ${f.workout?'Training done.':'Training missing.'} ${f.sleep?'':'Sleep not logged. '}${f.screen?'':'Screen time not logged. '}Open Ascend and finish it.`},
-  {h:21, m:30, text:f=>"Screens off in 30 minutes. Bed by 10. Tomorrow starts tonight."},
+  {h:7,  m:0,  texts:[
+    f=>f.sleep?`Morning. You slept ${f.sleep.hours}h. Now go and win the day.`:"Wake up, legend. Log your sleep and pick today's quests.",
+    f=>"New day, clean slate. What is the ONE thing you will finish today?",
+    f=>"Rise. The version of you that you want to become is waiting."]},
+  {h:12, m:30, texts:[
+    f=>f.workout?"Midday check: training done. You are ahead of most people.":"Midday. No workout yet. Start for 5 minutes. Motivation comes after.",
+    f=>f.workout?"Lunch time. Fuel up, you earned it.":"Plot twist: your workout is still waiting for you. Go.",
+    f=>"Halfway through the day. How is it going? Open Ascend and check in."]},
+  {h:17, m:0,  texts:[
+    f=>f.workout?"Evening is close. You trained today. Now finish a goal.":"Last window to train today. Get moving now.",
+    f=>f.workout?"Good work today. One more small win before dinner?":"The sun is going down and the workout is not done. Quick 15 minutes?"]},
+  {h:20, m:0,  texts:[
+    f=>`Daily review: ${f.doneToday} quests done. ${f.workout?'Training done.':'Training missing.'} ${f.sleep?'':'Sleep not logged. '}Open Ascend and finish it.`,
+    f=>`Evening report: ${f.doneToday} quest${f.doneToday===1?"":"s"} down. ${f.workout?"Nice.":"Training is still missing."} Close the day properly.`]},
+  {h:21, m:30, texts:[
+    f=>"Screens off in 30 minutes. Bed by 10. Tomorrow starts tonight.",
+    f=>"Wind down time. Water, stretch, phone away. Sleep is a quest too.",
+    f=>"Last call: set tomorrow's top 3 and put the phone down."]},
+];
+const SURPRISES=[
+  "Surprise quest: 10 push-ups. Right now. I will wait.",
+  "Quick: drink a full glass of water.",
+  "Stand up. Roll your shoulders. Breathe out slowly.",
+  "Name one thing you are proud of this week. Say it out loud.",
+  "10-minute walk? Your future self says yes.",
+  "Plot twist: you have time to do 20 squats.",
+  "Pop quiz: what did you learn today? Write one line in Ascend.",
+  "Phone down for 10 minutes. Look at something far away.",
+  "Text someone you appreciate. Two lines is enough.",
+  "Tidy one small thing. 2 minutes. Go.",
+  "You are doing better than you think. Now do one more thing."
 ];
 async function coachCancel(){
   const ln=capPlugin("LocalNotifications"); if(!ln) return;
@@ -865,28 +900,126 @@ async function coachSchedule(askPermission){
     await coachCancel();
     const f=coachFacts(); const now=new Date(); const list=[];
     for(let d=0; d<3; d++){
-      COACH_SLOTS.forEach((s,i)=>{
-        const at=new Date(now.getFullYear(), now.getMonth(), now.getDate()+d, s.h, s.m, 0);
-        if(at<=now) return;
-        // today's slots use today's real data; later days stay generic because their data does not exist yet
-        const facts = d===0 ? f : {sleep:null,workout:null,screen:null,doneToday:0};
-        list.push({id:1000+d*10+i, title:"Ascend", body:s.text(facts), schedule:{at, allowWhileIdle:true}});
+      const facts = d===0 ? f : {sleep:null,workout:null,screen:null,doneToday:0};
+      const push=(i,at,body)=>{ if(at<=now) return; list.push({id:1000+d*20+i, title:"Ascend", body, schedule:{at, allowWhileIdle:true}}); };
+      COACH_SLOTS.forEach((sl,i)=>{
+        const jitter=Math.floor(Math.random()*51)-25;               // +/- 25 minutes, so it is never the same time twice
+        const at=new Date(now.getFullYear(), now.getMonth(), now.getDate()+d, sl.h, sl.m+jitter, 0);
+        push(i, at, PICK(sl.texts)(facts));
       });
+      const extras=2+Math.floor(Math.random()*2);                    // 2 or 3 surprise nudges at random times
+      for(let k=0;k<extras;k++){
+        const mins=9*60+30+Math.floor(Math.random()*11*60);          // anywhere between 09:30 and 20:30
+        const at=new Date(now.getFullYear(), now.getMonth(), now.getDate()+d, 0, mins, 0);
+        push(10+k, at, PICK(SURPRISES));
+      }
     }
     if(list.length) await ln.schedule({notifications:list});
   }catch(e){ console.error("schedule failed", e); }
 }
+
+// ---------- PHONE MONITOR (native Android plugin) ----------
+function mon(){ return capPlugin("Monitor"); }
+const MON_MSGS={
+  limit:["Over your screen limit. Phone down. Walk away for 10 minutes.","You have been scrolling long enough. Do one quest instead.","Plot twist: the phone is winning. Take your power back.","Limit passed. Stretch, drink water, then decide what is next.","Scrolling will not build you. Put it down and move.","Your thumbs deserve a break. So do your eyes."],
+  near:["Heads up: you are close to your screen limit today.","Almost at your screen limit. Spend the rest wisely.","Screen time warning: 80 percent used. Choose well."],
+  bed:["It is late. Sleep is part of the plan. Go to bed.","Screens off. Tomorrow's you needs this sleep.","Why are you still awake? Bed. Now. I mean it, with love.","Night mode for humans: phone away, lights low.","Sleep is the cheapest power-up. Take it."],
+  surprise:SURPRISES
+};
+function monConfig(){ const c=coachCfg(); return {limitMin:240, bedHour:22, wakeHour:6, maxPerDay:8, voice:c.voice, msgs:MON_MSGS}; }
+async function monStatus(){ const m=mon(); if(!m) return null; try{ return await m.status(); }catch(e){ return null; } }
+async function monStart(){ const m=mon(); if(!m) return; try{ await m.config({json:JSON.stringify(monConfig())}); await m.startMonitor(); }catch(e){ console.error(e); } }
+async function monAutoStart(){
+  const c=coachCfg(); if(c.watch===false) return;
+  const st=await monStatus(); if(!st) return;
+  if(st.overlay && st.usage){ const m=mon(); try{ await m.config({json:JSON.stringify(monConfig())}); }catch(e){} if(!st.running) await monStart(); }
+}
+async function syncPhoneData(){
+  const m=mon(); if(!m) return null;
+  try{
+    const p=await m.phone(); window.__phone=p;
+    if(p.usageAllowed){
+      const t=todayStr();
+      if(typeof p.screenMinutes==="number"){
+        const hrs=Math.round(p.screenMinutes/6)/10;
+        const top=(p.apps&&p.apps[0])?p.apps[0].name:"";
+        const old=data.screen.find(x=>x.date===t);
+        data.screen=data.screen.filter(x=>x.date!==t);
+        data.screen.push({id:old?old.id:uid(), date:t, hours:hrs, app:top, auto:true});
+        data.screen.sort((a,b)=>a.date.localeCompare(b.date));
+      }
+      if(p.sleep && p.sleep.hours){
+        const d=ymd(new Date(p.sleep.end));
+        const old=data.sleep.find(x=>x.date===d);
+        if(!old || old.auto){
+          data.sleep=data.sleep.filter(x=>x.date!==d);
+          data.sleep.push({id:old?old.id:uid(), date:d, hours:p.sleep.hours, quality:null, auto:true});
+          data.sleep.sort((a,b)=>a.date.localeCompare(b.date));
+        }
+      }
+      saveData(); evaluateAutoQuests();
+      if(typeof render==="function") render();
+    }
+    return p;
+  }catch(e){ console.error("phone sync failed", e); return null; }
+}
+function phoneCardHtml(){
+  return `<div class="card"><h2>Phone Access <span class="accent">· lets Ascend watch your day</span></h2><div id="perm-box"><div class="meta">Checking…</div></div></div>
+  <div class="card"><h2>Your Phone, Live</h2><div id="phone-box"><div class="meta">Checking…</div></div></div>`;
+}
+function fmtMin(m){ m=Math.round(m||0); return m>=60? Math.floor(m/60)+"h "+(m%60)+"m" : m+"m"; }
+async function refreshPhone(){
+  const pb=document.getElementById("perm-box"), box=document.getElementById("phone-box"); if(!pb||!box) return;
+  const m=mon();
+  if(!m){ pb.innerHTML=box.innerHTML=`<div class="meta">Open Ascend from the installed app to unlock phone monitoring.</div>`; return; }
+  const st=await monStatus()||{};
+  const row=(label,sub,ok,which)=>`<div class="attr-row"><div class="attr-body"><div class="attr-top"><span>${label}</span><b>${ok?'✅ On':'❌ Off'}</b></div><div class="meta">${sub}</div></div>${ok?'':`<button class="upgrade-btn" data-perm="${which}">Allow</button>`}</div>`;
+  const c=coachCfg(); const watching=!!st.running;
+  pb.innerHTML=
+    row("Usage access","Screen time, top apps, sleep estimate",st.usage,"usage")+
+    row("Draw over other apps","Lets Ascend speak up on top of any app",st.overlay,"overlay")+
+    row("Notifications","Reminders and the live status",st.notifications,"notifications")+
+    row("Run in background","Stops Android from killing the watcher",st.battery,"battery")+
+    `<div class="row" style="margin-top:12px;">
+       <button class="primary" id="btn-watch" style="margin-top:0;">${watching?'👁 Watching: ON (tap to stop)':'👁 Start watching'}</button>
+       <button class="ghost" id="btn-overlay-test">Test pop-up</button></div>`;
+  pb.querySelectorAll("[data-perm]").forEach(b=>b.onclick=()=>m.openSettings({which:b.dataset.perm}));
+  document.getElementById("btn-watch").onclick=async()=>{
+    if(watching){ c.watch=false; saveData(); try{ await m.stopMonitor(); }catch(e){} }
+    else { if(!st.overlay||!st.usage){ showToast("Allow Usage access and Draw over apps first"); return; } c.watch=true; saveData(); await monStart(); }
+    refreshPhone();
+  };
+  document.getElementById("btn-overlay-test").onclick=async()=>{ try{ await m.overlay({text:PICK(MON_MSGS.surprise), speak:c.voice}); }catch(e){ showToast("Turn on Draw over other apps first"); } };
+
+  if(!st.usage){ box.innerHTML=`<div class="meta">Allow Usage access above and your screen time, top apps and sleep show up here automatically.</div>`; return; }
+  let p=null; try{ p=await m.phone(); window.__phone=p; }catch(e){}
+  if(!p){ box.innerHTML=`<div class="meta">Could not read the phone yet. Try again in a moment.</div>`; return; }
+  const apps=(p.apps||[]).map(a=>`<div class="legend-row"><span class="legend-dot" style="background:var(--violet);"></span>${esc(a.name)} · ${fmtMin(a.minutes)}</div>`).join("");
+  box.innerHTML=`<div class="grid2">
+    <div class="stat-box"><div class="num">${fmtMin(p.screenMinutes)}</div><div class="lbl">Screen time today</div></div>
+    <div class="stat-box"><div class="num">${p.unlocks??0}</div><div class="lbl">Unlocks today</div></div>
+    <div class="stat-box"><div class="num">${p.battery&&p.battery.percent>=0?p.battery.percent+'%':'—'}</div><div class="lbl">Battery${p.battery&&p.battery.charging?' · charging':''}</div></div>
+    <div class="stat-box"><div class="num">${p.storage?p.storage.freeGb+' GB':'—'}</div><div class="lbl">Storage free</div></div>
+    <div class="stat-box"><div class="num">${p.memory?p.memory.freeGb+' GB':'—'}</div><div class="lbl">Memory free</div></div>
+    <div class="stat-box"><div class="num">${p.sleep?p.sleep.hours+'h':'—'}</div><div class="lbl">Last sleep (estimate)</div></div>
+  </div>
+  <div class="legend" style="margin-top:12px;">${apps||'<div class="meta">No app usage yet today.</div>'}</div>`;
+}
+function wirePhone(){ refreshPhone(); }
+
 // reschedule whenever data changes (debounced) and speak up when the app opens
 const __origSave=saveData;
 saveData=function(){ __origSave(); clearTimeout(window.__coachT); window.__coachT=setTimeout(()=>coachSchedule(false),1500); };
 window.addEventListener("load",()=>{
   setTimeout(async()=>{
     await coachSchedule(true);
+    await syncPhoneData();
+    await monAutoStart();
     const c=coachCfg();
     if(c.voice && Date.now()-(c.lastSpoken||0) > 3*3600*1000){ c.lastSpoken=Date.now(); __origSave(); coachSpeak(coachShout(), false); }
   }, 1200);
 });
-document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ coachSchedule(false); if(activeTab==="status") render(); } });
+document.addEventListener("visibilitychange",()=>{ if(!document.hidden){ coachSchedule(false); syncPhoneData(); monAutoStart(); if(activeTab==="status") render(); } });
 
 evaluateAutoQuests();
 buildShell();
