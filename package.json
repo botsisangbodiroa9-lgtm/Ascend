@@ -1,0 +1,12 @@
+{
+  "name": "ascend-app",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@capacitor-community/text-to-speech": "5.1.0",
+    "@capacitor/android": "6.1.2",
+    "@capacitor/cli": "6.1.2",
+    "@capacitor/core": "6.1.2",
+    "@capacitor/local-notifications": "6.1.3"
+  }
+}
