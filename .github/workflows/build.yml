@@ -44,8 +44,12 @@ jobs:
           cat capacitor.config.json
       - run: npm install
       - run: npx cap add android
-      - name: Allow notifications
-        run: sed -i 's#</manifest>#    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>\n</manifest>#' android/app/src/main/AndroidManifest.xml
+      - name: Add the phone monitor
+        run: |
+          D=android/app/src/main/java/com/ascend/life
+          mkdir -p $D
+          cp MainActivity.java Stats.java MonitorPlugin.java MonitorService.java BootReceiver.java $D/
+          python3 patch_manifest.py
       - run: npx cap sync android
       - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
       - uses: actions/upload-artifact@v4
